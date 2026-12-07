@@ -1,0 +1,311 @@
+diff --git a/app/ios/Runner/KernariumPanel.swift b/app/ios/Runner/KernariumPanel.swift
+index e9ce7a597..81fb985f7 100644
+--- a/app/ios/Runner/KernariumPanel.swift
++++ b/app/ios/Runner/KernariumPanel.swift
+@@ -11,6 +11,30 @@ struct KernariumSplitLayout: Equatable {
+ private final class KernariumMenuButton: UIButton {
+   var menuVisibilityChanged: ((Bool) -> Void)?
+ 
++  override func contextMenuInteraction(
++    _ interaction: UIContextMenuInteraction,
++    configuration: UIContextMenuConfiguration,
++    highlightPreviewForItemWithIdentifier identifier: any NSCopying
++  ) -> UITargetedPreview? {
++    circularPreview()
++  }
++
++  override func contextMenuInteraction(
++    _ interaction: UIContextMenuInteraction,
++    configuration: UIContextMenuConfiguration,
++    dismissalPreviewForItemWithIdentifier identifier: any NSCopying
++  ) -> UITargetedPreview? {
++    circularPreview()
++  }
++
++  private func circularPreview() -> UITargetedPreview? {
++    guard window != nil, !bounds.isEmpty else { return nil }
++    let parameters = UIPreviewParameters()
++    parameters.backgroundColor = .clear
++    parameters.visiblePath = UIBezierPath(ovalIn: bounds)
++    return UITargetedPreview(view: self, parameters: parameters)
++  }
++
+   override func contextMenuInteraction(
+     _ interaction: UIContextMenuInteraction,
+     willDisplayMenuFor configuration: UIContextMenuConfiguration,
+@@ -189,15 +213,11 @@ final class KernariumPanel: UIView, UITextFieldDelegate, UIPopoverPresentationCo
+     controls.axis = .horizontal
+     controls.alignment = .center
+     controls.spacing = 8
+-    configureButton(resizeButton, icon: "arrow.up.left.and.arrow.down.right")
+-    resizeButton.addAction(UIAction { [weak self] _ in
+-      guard let self else { return }
+-      self.dockCollapsed = self.presentation != .preview
+-      self.setPresentation(self.presentation == .preview ? .expanded : .preview)
+-    }, for: .touchUpInside)
+-    configureButton(homeButton, icon: "house")
++    configureButton(resizeButton)
++    resizeButton.addAction(UIAction { [weak self] _ in self?.toggleSize() }, for: .touchUpInside)
++    configureButton(homeButton)
+     homeButton.addAction(UIAction { [weak self] _ in self?.showDesktop() }, for: .touchUpInside)
+-    configureButton(moreButton, icon: "ellipsis")
++    configureButton(moreButton)
+     moreButton.addAction(UIAction { [weak self] _ in self?.showMoreMenu() }, for: .touchUpInside)
+     resizeButton.accessibilityIdentifier = "sandbox.resize"
+     homeButton.accessibilityIdentifier = "sandbox.home"
+@@ -287,6 +307,7 @@ final class KernariumPanel: UIView, UITextFieldDelegate, UIPopoverPresentationCo
+     applyLabels([:])
+     hideControls()
+     updateControls()
++    applyAppearance(appearance)
+     SandboxMedia.shared.presentationDidChange = { [weak self] in self?.layoutMedia() }
+   }
+ 
+@@ -762,41 +783,35 @@ final class KernariumPanel: UIView, UITextFieldDelegate, UIPopoverPresentationCo
+     loading.color = text
+     retryButton.tintColor = text
+     previewHandle.applyColors(fill: fill, text: text, border: border)
+-    for case let button as UIButton in controls.arrangedSubviews {
+-      let symbol = presentation == .preview ? Self.previewButtonSymbol : Self.buttonSymbol
+-      button.setPreferredSymbolConfiguration(symbol, forImageIn: .normal)
++    let preview = presentation == .preview
++    let size = preview ? Self.previewButtonSymbol : Self.buttonSymbol
++    let resizeIcon = preview ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left"
++    for (button, icon) in [(resizeButton, resizeIcon), (homeButton, "house"), (moreButton, "ellipsis")] {
++      var style: UIButton.Configuration
+       if #available(iOS 26.0, *), glassEnabled {
+-        var glass = UIButton.Configuration.clearGlass()
+-        glass.cornerStyle = .fixed
+-        glass.background.cornerRadius = Self.buttonSize / 2
+-        glass.contentInsets = presentation == .preview
+-          ? NSDirectionalEdgeInsets(top: 7, leading: 7, bottom: 7, trailing: 7) : .zero
+-        glass.preferredSymbolConfigurationForImage = symbol
+-        glass.baseForegroundColor = .white
+-        button.tintColor = nil
+-        button.backgroundColor = UIColor.black.withAlphaComponent(0.35)
+-        button.layer.borderWidth = 0
+-        button.configuration = glass
++        style = .glass()
+       } else {
+-        button.configuration = nil
+-        button.tintColor = text
+-        button.backgroundColor = fill
+-        button.layer.borderColor = border.cgColor
+-        button.layer.borderWidth = 0.5
++        style = .plain()
++        style.baseForegroundColor = text
++        style.background.backgroundColor = fill
++        style.background.strokeColor = border
++        style.background.strokeWidth = 0.5
+       }
++      style.cornerStyle = .capsule
++      style.contentInsets = .zero
++      style.image = UIImage(systemName: icon)
++      style.preferredSymbolConfigurationForImage = size
++      button.configuration = style
+     }
+   }
+ 
+-  private func configureButton(_ button: UIButton, icon: String) {
+-    button.setImage(UIImage(systemName: icon), for: .normal)
++  private func configureButton(_ button: UIButton) {
+     let width = button.widthAnchor.constraint(equalToConstant: Self.buttonSize)
+     let height = button.heightAnchor.constraint(equalToConstant: Self.buttonSize)
+     // UIStackView collapses hidden buttons along its current axis.
+     width.priority = .defaultHigh
+     height.priority = .defaultHigh
+     NSLayoutConstraint.activate([width, height])
+-    button.layer.cornerRadius = Self.buttonSize / 2
+-    button.clipsToBounds = true
+     controls.addArrangedSubview(button)
+   }
+ 
+@@ -814,9 +829,13 @@ final class KernariumPanel: UIView, UITextFieldDelegate, UIPopoverPresentationCo
+     #if DSH_WEBKIT_BROWSER
+     browser?.isUserInteractionEnabled = interactive
+     #endif
+-    let symbol = presentation == .preview ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left"
+-    resizeButton.setImage(UIImage(systemName: symbol), for: .normal)
+-    applyAppearance(appearance)
++  }
++
++  private func toggleSize() {
++    let shrinking = presentation != .preview
++    if shrinking { openAgent?() }
++    dockCollapsed = shrinking
++    setPresentation(shrinking ? .preview : .expanded)
+   }
+ 
+   private func updateStatus() {
+@@ -864,6 +883,7 @@ final class KernariumPanel: UIView, UITextFieldDelegate, UIPopoverPresentationCo
+     presentation = value
+     if (value == .preview || value == .stowed), framebuffer != nil { KernariumSandbox.shared.releaseDesktop() }
+     updateControls()
++    applyAppearance(appearance)
+     updateStatus()
+     setNeedsLayout()
+   }
+diff --git a/app/ios/Runner/KernariumSandbox.swift b/app/ios/Runner/KernariumSandbox.swift
+index d5ed00fbe..e5d6b0b02 100644
+--- a/app/ios/Runner/KernariumSandbox.swift
++++ b/app/ios/Runner/KernariumSandbox.swift
+@@ -229,7 +229,12 @@ final class KernariumSandbox: @unchecked Sendable {
+     let generation = bootGeneration
+     readiness.broadcast()
+     readiness.unlock()
+-    logBoot("event=start \(Self.bootEnvironment()) metal4_supported=\(device.supportsFamily(.metal4)) " +
++    #if targetEnvironment(simulator)
++    let supportsMetal4 = false
++    #else
++    let supportsMetal4 = device.supportsFamily(.metal4)
++    #endif
++    logBoot("event=start \(Self.bootEnvironment()) metal4_supported=\(supportsMetal4) " +
+       "apple6_supported=\(device.supportsFamily(.apple6))")
+ 
+     let pixels = KernariumPanel.initialPixels(in: window, scale: screen.nativeScale, standalone: standalone)
+diff --git a/app/ios/Runner/SandboxShortcuts.swift b/app/ios/Runner/SandboxShortcuts.swift
+index 1def4132d..d60b63b77 100644
+--- a/app/ios/Runner/SandboxShortcuts.swift
++++ b/app/ios/Runner/SandboxShortcuts.swift
+@@ -114,6 +114,34 @@ struct OpenSandboxAppIntent: AppIntent {
+   }
+ }
+ 
++/// What Siri and the Shortcuts app offer without any setup. A free-text message can't be part
++/// of a spoken phrase, so Siri asks for it after "Ask StackIsle".
++@available(iOS 16.0, *)
++struct DshShortcuts: AppShortcutsProvider {
++  static var appShortcuts: [AppShortcut] {
++    AppShortcut(
++      intent: AskDshIntent(),
++      phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) something"],
++      shortTitle: "Ask",
++      systemImageName: "bubble.left")
++    AppShortcut(
++      intent: VoiceInputIntent(),
++      phrases: ["Talk to \(.applicationName)", "Voice input in \(.applicationName)"],
++      shortTitle: "Voice Input",
++      systemImageName: "mic")
++    AppShortcut(
++      intent: NewChatIntent(),
++      phrases: ["New conversation in \(.applicationName)"],
++      shortTitle: "New Conversation",
++      systemImageName: "square.and.pencil")
++    AppShortcut(
++      intent: OpenSandboxAppIntent(),
++      phrases: ["Open a sandbox app in \(.applicationName)"],
++      shortTitle: "Open Sandbox App",
++      systemImageName: "apps.iphone")
++  }
++}
++
+ @MainActor
+ enum SandboxShortcutSetup {
+   private struct Launcher {
+diff --git a/app/ios/Runner/SceneDelegate.swift b/app/ios/Runner/SceneDelegate.swift
+index 8ea0d39d4..1eaebe7cc 100644
+--- a/app/ios/Runner/SceneDelegate.swift
++++ b/app/ios/Runner/SceneDelegate.swift
+@@ -192,7 +192,10 @@ class SceneDelegate: FlutterSceneDelegate {
+     }
+     let panel = KernariumPanel { _ in }
+     desktopPanel = panel
+-    panel.openAgent = { [weak self] in self?.openAgentUI() }
++    panel.openAgent = { [weak self] in
++      guard let self, self.standalone || self.needsAgentConnection else { return }
++      self.openAgentUI()
++    }
+     panel.showHome = { [weak self] in self?.cancelShortcutPresentation() }
+     panel.addShortcut = { [weak self, weak panel] in
+       guard let presenter = self?.window?.rootViewController, let panel else { return }
+diff --git a/app/ios/Runner/SiriIntents.swift b/app/ios/Runner/SiriIntents.swift
+index aa715743f..a18c1882a 100644
+--- a/app/ios/Runner/SiriIntents.swift
++++ b/app/ios/Runner/SiriIntents.swift
+@@ -70,31 +70,3 @@ struct NewChatIntent: AppIntent {
+     return .result()
+   }
+ }
+-
+-/// What Siri and the Shortcuts app offer without any setup. A free-text message can't be part
+-/// of a spoken phrase, so Siri asks for it after "Ask StackIsle".
+-@available(iOS 16.0, *)
+-struct DshShortcuts: AppShortcutsProvider {
+-  static var appShortcuts: [AppShortcut] {
+-    AppShortcut(
+-      intent: AskDshIntent(),
+-      phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) something"],
+-      shortTitle: "Ask",
+-      systemImageName: "bubble.left")
+-    AppShortcut(
+-      intent: VoiceInputIntent(),
+-      phrases: ["Talk to \(.applicationName)", "Voice input in \(.applicationName)"],
+-      shortTitle: "Voice Input",
+-      systemImageName: "mic")
+-    AppShortcut(
+-      intent: NewChatIntent(),
+-      phrases: ["New conversation in \(.applicationName)"],
+-      shortTitle: "New Conversation",
+-      systemImageName: "square.and.pencil")
+-    AppShortcut(
+-      intent: OpenSandboxAppIntent(),
+-      phrases: ["Open a sandbox app in \(.applicationName)"],
+-      shortTitle: "Open Sandbox App",
+-      systemImageName: "apps.iphone")
+-  }
+-}
+diff --git a/app/ios/RunnerTests/RunnerTests.swift b/app/ios/RunnerTests/RunnerTests.swift
+index b5c960d62..66a8434cb 100644
+--- a/app/ios/RunnerTests/RunnerTests.swift
++++ b/app/ios/RunnerTests/RunnerTests.swift
+@@ -1,6 +1,37 @@
+ import UIKit
+ import WebKit
+ import XCTest
++@testable import Runner
++
++@MainActor
++final class SandboxPanelTests: XCTestCase {
++  func testShrinkOpensAgentAndKeepsRoundControls() throws {
++    let panel = KernariumPanel { _ in }
++    let controls = try XCTUnwrap(panel.subviews.compactMap { $0 as? UIStackView }.first)
++    let buttons = controls.arrangedSubviews.compactMap { $0 as? UIButton }
++    let resize = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "sandbox.resize" })
++    let home = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier == "sandbox.home" })
++    var opened = 0
++    panel.openAgent = { [weak panel] in
++      opened += 1
++      panel?.presentStandalone(false)
++    }
++
++    panel.presentStandalone(true)
++    XCTAssertFalse(home.isHidden)
++    XCTAssertEqual(buttons.count, 3)
++    XCTAssertTrue(buttons.allSatisfy { $0.configuration?.cornerStyle == .capsule })
++
++    resize.sendActions(for: .touchUpInside)
++    XCTAssertEqual(opened, 1)
++    XCTAssertTrue(home.isHidden)
++    XCTAssertTrue(buttons.allSatisfy { $0.configuration?.cornerStyle == .capsule })
++
++    resize.sendActions(for: .touchUpInside)
++    XCTAssertEqual(opened, 1)
++    XCTAssertFalse(home.isHidden)
++  }
++}
+ 
+ /// The browser and the system tools on the real frameworks, in the app's own process, with nothing
+ /// mocked but the person tapping the sheet. tools-check.mjs grants the permissions first and puts
+diff --git a/app/pubspec.yaml b/app/pubspec.yaml
+index 0fc64b3ba..8905000e2 100644
+--- a/app/pubspec.yaml
++++ b/app/pubspec.yaml
+@@ -20,7 +20,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
+ # dsh-go: only the version name is kept here. `+1` is a placeholder: the
+ # versionCode is the build minute, stamped by tooling/build-apk.sh (see
+ # docs/release.md「构建号」). Don't bump it by hand.
+-version: 1.4.6+147
++version: 1.4.9+149
+ 
+ environment:
+   sdk: ^3.13.4
