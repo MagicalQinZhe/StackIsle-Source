@@ -1,5 +1,7 @@
 # StackIsle iOS source
 
+[StackIsle 1.5.8 (158) iOS host source](releases/1.5.8-build158/)
+
 [StackIsle 1.4.6 (147) iOS host source](releases/1.4.6-build147/)
 
 栈屿 StackIsle iOS **1.3.9 (139)** 基于 DSH Go。此仓库提供 iOS 宿主应用源码变更、固定的上游提交以及许可声明。
