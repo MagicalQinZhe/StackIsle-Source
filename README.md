@@ -1,5 +1,7 @@
 # StackIsle iOS source
 
+[StackIsle 1.6.0 (160) iOS host source](releases/1.6.0-build160/)
+
 [StackIsle 1.5.8 (158) iOS host source](releases/1.5.8-build158/)
 
 [StackIsle 1.4.6 (147) iOS host source](releases/1.4.6-build147/)
